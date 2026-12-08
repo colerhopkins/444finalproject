@@ -91,7 +91,31 @@ function updateScore() {
 }
 
 updateScore();   // show 0 / 3 immediately
+let gameOver = false;
 
+const endScreen = document.createElement('div');
+Object.assign(endScreen.style, {
+    position: 'fixed', inset: '0',
+    display: 'none', flexDirection: 'column',
+    alignItems: 'center', justifyContent: 'center',
+    background: 'rgba(0,0,0,0.8)', color: 'white',
+    fontFamily: 'sans-serif', textAlign: 'center', zIndex: '10'
+});
+endScreen.innerHTML = `
+    <h1 style="font-size:48px;margin:0 0 10px;">You discovered the entire museum!</h1>
+    <p style="font-size:20px;margin:0 0 24px;">Final score: ${totalItems} / ${totalItems}</p>
+    <button id="restartBtn" style="font-size:18px;padding:10px 24px;cursor:pointer;">Play again</button>
+`;
+document.body.appendChild(endScreen);
+
+document.getElementById('restartBtn').onclick = () => location.reload();
+
+function endGame() {
+    gameOver = true;
+    infoBox.style.display = 'none';
+    for (const k in keys) keys[k] = false;   // stop the astronaut
+    endScreen.style.display = 'flex';
+}
 // Info box (bottom center)
 const infoBox = document.createElement('div');
 Object.assign(infoBox.style, {
@@ -111,6 +135,7 @@ function showInfo(obj) {
         score++;
         updateScore();
         extra = '<div style="color:#7CFC7C;margin-top:6px;">+1 point!</div>';
+        if (score >= totalItems) setTimeout(endGame, 2500);
     } else {
         extra = '<div style="color:#aaa;margin-top:6px;">Already collected</div>';
     }
@@ -140,6 +165,7 @@ renderer.domElement.addEventListener('pointerdown', (e) => {
 });
 
 renderer.domElement.addEventListener('pointerup', (e) => {
+    if (gameOver) return;
     // Ignore drags (orbiting the camera)
     if (Math.hypot(e.clientX - downX, e.clientY - downY) > 5) return;
 
@@ -279,8 +305,56 @@ modelLoader.load('models/coffin.glb', function(gltf) {
     });
 
     scene.add(coffin);
-    makeInteractive(coffin, 'Coffin', 'Something large is inside.... Perhaps a vampire? ');
+    makeInteractive(coffin, 'Coffin', 'A pretty massive coffin. What could be inside? ');
     obstacles.push(coffin);
+});
+
+//UFO
+modelLoader.load('models/ufo.glb', function(gltf) {
+    const ufo = gltf.scene;
+    ufo.position.set(10, 3, 0);
+    ufo.scale.set(2.0, 2.0, 2.0);
+
+    ufo.traverse((child) => {
+        if (child.isMesh) {
+            child.castShadow = true;
+            child.receiveShadow = true;
+        }
+    });
+
+    scene.add(ufo);
+    makeInteractive(ufo, 'UFO', 'An unidentified flying object... ');
+    obstacles.push(ufo);
+});
+
+//Trex
+let trexMixer = null;   
+
+modelLoader.load('models/trex.glb', function(gltf) {
+    const trex = gltf.scene;
+    trex.position.set(0, 0, -23);
+    trex.scale.set(0.25, 0.25, 0.25);
+
+    trex.traverse((child) => {
+        if (child.isMesh) {
+            child.castShadow = true;
+            child.receiveShadow = true;
+        }
+    });
+
+    scene.add(trex);
+    makeInteractive(trex, 'T-Rex', 'A very realistic looking dinosaur... Be careful it might bite!');
+    obstacles.push(trex);
+    // Play the idle animation
+    console.log('T-Rex animations:', gltf.animations.map(c => c.name));
+    const idleClip = gltf.animations.find(c => /idle/i.test(c.name)) || gltf.animations[0];
+
+    if (idleClip) {
+        trexMixer = new THREE.AnimationMixer(trex);
+        trexMixer.clipAction(idleClip).play();
+    } else {
+        console.warn('TRex_Idle not found, check the logged names above');
+    }
 });
 
 // ----------------------------------------------------
@@ -659,6 +733,7 @@ function collides(x, z) {
 }
 
 function updatePlayer(delta) {
+    if (gameOver) { setAction(idleAction); return; } 
     // Directions relative to the camera, flattened onto the ground
     camera.getWorldDirection(forwardDir);
     forwardDir.y = 0;
@@ -697,6 +772,27 @@ function updatePlayer(delta) {
 
     setAction(moving ? walkAction : idleAction);
 }
+
+// ----------------------------------------------------
+// Background Music
+// ----------------------------------------------------
+const bgMusic = new Audio('audio/birds.mp3.wav');
+bgMusic.loop = true;
+bgMusic.volume = 0.4;   // 0 to 1
+
+let musicStarted = false;
+
+function startMusic() {
+    if (musicStarted) return;
+    bgMusic.play()
+        .then(() => { musicStarted = true; })
+        .catch((err) => console.warn('Music blocked or failed:', err));
+}
+
+// Browsers require a user gesture before audio can play
+window.addEventListener('pointerdown', startMusic);
+window.addEventListener('keydown', startMusic);
+
 // ----------------------------------------------------
 // Window Resize
 // ----------------------------------------------------
@@ -722,6 +818,8 @@ function animate() {
     const delta = clock.getDelta();
     updatePlayer(delta);
     if (mixer) mixer.update(delta);
+    if (trexMixer) trexMixer.update(delta);   // <-- add this line
+
 
     controls.update();
     renderer.render(scene, camera);
