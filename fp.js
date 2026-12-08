@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
 // ----------------------------------------------------
 // Scene
@@ -42,8 +42,49 @@ controls.enableDamping = true;
 controls.dampingFactor = 0.05;
 
 // ----------------------------------------------------
+// 3D Models
+// ----------------------------------------------------
+const modelLoader = new GLTFLoader();
+
+// Autumn Tree
+modelLoader.load('models/autumntree.glb', function(gltf) {
+    const tree = gltf.scene;
+    tree.position.set(-15, 0, 15);
+    tree.scale.set(5, 5, 5);
+
+    tree.traverse((child) => {
+        if (child.isMesh) {
+            child.castShadow = true;
+            child.receiveShadow = true;
+        }
+    });
+
+    scene.add(tree);
+    obstacles.push(tree);
+});
+
+//Bench
+modelLoader.load('models/bench.glb', function(gltf) {
+    const bench = gltf.scene;
+    bench.position.set(-10, 1.25, 15);
+    bench.scale.set(5, 5, 5);
+    bench.rotation.y = Math.PI / 2;   // 90 degrees
+
+    bench.traverse((child) => {
+        if (child.isMesh) {
+            child.castShadow = true;
+            child.receiveShadow = true;
+        }
+    });
+
+    scene.add(bench);
+    obstacles.push(bench);
+});
+
+// ----------------------------------------------------
 // Textures / Materials
 // ----------------------------------------------------
+
 const loader = new THREE.TextureLoader();
 
 function loadTiledTexture(url, repeatX, repeatY) {
@@ -105,7 +146,7 @@ const roofMaterial = new THREE.MeshStandardMaterial({
 // ----------------------------------------------------
 // Ground Plane
 // ----------------------------------------------------
-const groundGeometry = new THREE.PlaneGeometry(100, 100);
+const groundGeometry = new THREE.PlaneGeometry(50, 60);
 
 const ground = new THREE.Mesh(
     groundGeometry,
@@ -337,23 +378,81 @@ const directionalLight = new THREE.DirectionalLight(
 directionalLight.position.set(20, 30, 10);
 directionalLight.castShadow = true;
 
-//scene.add(directionalLight);
+scene.add(directionalLight);
 
 // ----------------------------------------------------
-// Toggle Lights
+// Movement Instructions + Arrow Key Controls
 // ----------------------------------------------------
-let lightsOn = true;
+const instructions = document.createElement('div');
+instructions.innerHTML = `
+    <strong>Controls</strong><br>
+    ↑ / ↓ : Move forward / backward<br>
+    ← / → : Move left / right<br>
+    Mouse drag : Look around<br>
+    Scroll : Zoom<br>
+    R : Show / hide roof
+`;
 
-document
-    .getElementById("toggleButton")
-    .addEventListener("click", () => {
+Object.assign(instructions.style, {
+    position: 'fixed',
+    top: '10px',
+    left: '10px',
+    padding: '10px 14px',
+    background: 'rgba(0, 0, 0, 0.6)',
+    color: 'white',
+    fontFamily: 'sans-serif',
+    fontSize: '14px',
+    lineHeight: '1.5',
+    borderRadius: '6px',
+    pointerEvents: 'none'   // so it never blocks mouse controls
+});
 
-        lightsOn = !lightsOn;
+document.body.appendChild(instructions);
 
-        ambientLight.visible = lightsOn;
-        directionalLight.visible = lightsOn;
-    });
+// Track which arrow keys are held down
+const keys = {};
 
+window.addEventListener('keydown', (e) => {
+    if (e.key.startsWith('Arrow')) {
+        keys[e.key] = true;
+        e.preventDefault();   // stop the page from scrolling
+    }
+});
+
+window.addEventListener('keyup', (e) => {
+    if (e.key.startsWith('Arrow')) {
+        keys[e.key] = false;
+    }
+});
+
+const moveSpeed = 0.2;
+const forwardDir = new THREE.Vector3();
+const rightDir = new THREE.Vector3();
+const moveVec = new THREE.Vector3();
+const worldUp = new THREE.Vector3(0, 1, 0);
+
+function updateMovement() {
+    // Forward = the way the camera is facing, flattened onto the ground
+    camera.getWorldDirection(forwardDir);
+    forwardDir.y = 0;
+    forwardDir.normalize();
+
+    rightDir.crossVectors(forwardDir, worldUp).normalize();
+
+    moveVec.set(0, 0, 0);
+    if (keys.ArrowUp)    moveVec.add(forwardDir);
+    if (keys.ArrowDown)  moveVec.sub(forwardDir);
+    if (keys.ArrowRight) moveVec.add(rightDir);
+    if (keys.ArrowLeft)  moveVec.sub(rightDir);
+
+    if (moveVec.lengthSq() > 0) {
+        moveVec.normalize().multiplyScalar(moveSpeed);
+
+        // Move the camera and the orbit target together so the view doesn't swing
+        camera.position.add(moveVec);
+        controls.target.add(moveVec);
+    }
+}
 // ----------------------------------------------------
 // Window Resize
 // ----------------------------------------------------
@@ -376,7 +475,8 @@ window.addEventListener("resize", () => {
 function animate() {
 
     requestAnimationFrame(animate);
-
+    
+    updateMovement();
     controls.update();
 
     renderer.render(scene, camera);
