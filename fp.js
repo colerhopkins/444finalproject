@@ -42,10 +42,178 @@ controls.enableDamping = true;
 controls.dampingFactor = 0.05;
 
 // ----------------------------------------------------
+// Animation Clock and Mixer Setup
+// ----------------------------------------------------
+
+const clock = new THREE.Clock();
+const obstacles = [];          // move this up here; the tree/bench loaders use it
+const playerBox = new THREE.Box3();
+const obstacleBox = new THREE.Box3();
+
+const player = new THREE.Group();   // the missing piece: a container we move around
+player.position.set(0, 0, 15);      // start in the hallway
+scene.add(player);
+
+const keys = {};
+const playerSpeed = 5;              // units per second
+let mixer = null;
+let idleAction = null;
+let walkAction = null;
+let currentAction = null;
+
+// ----------------------------------------------------
+// Click Interaction (Raycasting), Info Box, Score
+// ----------------------------------------------------
+const interactables = [];
+let score = 0;
+
+// Mark a model as clickable and attach its info
+function makeInteractive(object, name, info) {
+    object.userData.info = { name, text: info };
+    object.userData.collected = false;
+    interactables.push(object);
+}
+
+// Score HUD (top right)
+const scoreBox = document.createElement('div');
+Object.assign(scoreBox.style, {
+    position: 'fixed', top: '10px', right: '10px',
+    padding: '10px 14px', background: 'rgba(0,0,0,0.6)',
+    color: 'white', fontFamily: 'sans-serif', fontSize: '16px',
+    borderRadius: '6px', pointerEvents: 'none'
+});
+document.body.appendChild(scoreBox);
+
+const totalItems = 3;   
+
+function updateScore() {
+    scoreBox.textContent = `Score: ${score} / ${totalItems}`;
+}
+
+updateScore();   // show 0 / 3 immediately
+
+// Info box (bottom center)
+const infoBox = document.createElement('div');
+Object.assign(infoBox.style, {
+    position: 'fixed', bottom: '30px', left: '50%',
+    transform: 'translateX(-50%)', maxWidth: '420px',
+    padding: '14px 18px', background: 'rgba(20,20,30,0.9)',
+    color: 'white', fontFamily: 'sans-serif', fontSize: '15px',
+    lineHeight: '1.5', borderRadius: '8px', display: 'none'
+});
+document.body.appendChild(infoBox);
+
+function showInfo(obj) {
+    const data = obj.userData.info;
+    let extra = '';
+    if (!obj.userData.collected) {
+        obj.userData.collected = true;
+        score++;
+        updateScore();
+        extra = '<div style="color:#7CFC7C;margin-top:6px;">+1 point!</div>';
+    } else {
+        extra = '<div style="color:#aaa;margin-top:6px;">Already collected</div>';
+    }
+    infoBox.innerHTML = `
+        <strong style="font-size:17px;">${data.name}</strong>
+        <button id="closeInfo" style="float:right;cursor:pointer;">✕</button>
+        <div style="margin-top:6px;">${data.text}</div>${extra}`;
+    infoBox.style.display = 'block';
+    document.getElementById('closeInfo').onclick = () => {
+        infoBox.style.display = 'none';
+    };
+}
+
+// True if the object and all its parents are visible (so a hidden roof doesn't block clicks)
+function isVisibleDeep(obj) {
+    for (let o = obj; o; o = o.parent) if (!o.visible) return false;
+    return true;
+}
+
+const raycaster = new THREE.Raycaster();
+const mouse = new THREE.Vector2();
+let downX = 0, downY = 0;
+
+renderer.domElement.addEventListener('pointerdown', (e) => {
+    downX = e.clientX;
+    downY = e.clientY;
+});
+
+renderer.domElement.addEventListener('pointerup', (e) => {
+    // Ignore drags (orbiting the camera)
+    if (Math.hypot(e.clientX - downX, e.clientY - downY) > 5) return;
+
+    mouse.x = (e.clientX / window.innerWidth) * 2 - 1;
+    mouse.y = -(e.clientY / window.innerHeight) * 2 + 1;
+    raycaster.setFromCamera(mouse, camera);
+
+    const hits = raycaster.intersectObjects(scene.children, true);
+
+    for (const hit of hits) {
+        if (!isVisibleDeep(hit.object)) continue;   // skip the hidden roof
+
+        // Walk up to the model root that has info
+        let o = hit.object;
+        while (o && !o.userData.info) o = o.parent;
+
+        if (o) showInfo(o);   // first visible hit was a clickable model
+        break;                // otherwise a wall/floor blocked the click
+    }
+});
+
+// ----------------------------------------------------
 // 3D Models
 // ----------------------------------------------------
 const modelLoader = new GLTFLoader();
+// Astronaut
+modelLoader.load('models/astronaut.glb', function (gltf) {
+    const model = gltf.scene;
 
+    model.traverse((child) => {
+        if (child.isMesh) {
+            child.castShadow = true;
+            child.receiveShadow = true;
+        }
+    });
+
+    // Auto-scale to about 1.8 units tall (your walls are 6 tall)
+    let box = new THREE.Box3().setFromObject(model);
+    const size = box.getSize(new THREE.Vector3());
+    model.scale.setScalar(1.8 / size.y);
+
+    // Re-center between the feet and put the feet on the floor (top of floor is y = 0.1)
+    box = new THREE.Box3().setFromObject(model);
+    const center = box.getCenter(new THREE.Vector3());
+    model.position.x -= center.x;
+    model.position.z -= center.z;
+   const footOffset = 0.1;   // raise this to sink the astronaut lower
+    model.position.y += 0.1 - box.min.y - footOffset;
+    player.add(model);
+
+    // Animations
+    console.log('Animations:', gltf.animations.map(c => c.name));   // check the names here
+
+    if (gltf.animations.length > 0) {
+        mixer = new THREE.AnimationMixer(model);
+
+        const walkClip = gltf.animations.find(c => /walk|run/i.test(c.name)) || gltf.animations[0];
+        const idleClip = gltf.animations.find(c => /idle|stand/i.test(c.name));
+
+        walkAction = mixer.clipAction(walkClip);
+        if (idleClip) {
+            idleAction = mixer.clipAction(idleClip);
+            idleAction.play();
+            currentAction = idleAction;
+        }
+    }
+});
+
+function setAction(next) {
+    if (next === currentAction) return;
+    if (next) next.reset().fadeIn(0.2).play();
+    if (currentAction) currentAction.fadeOut(0.2);
+    currentAction = next;
+}
 // Autumn Tree
 modelLoader.load('models/autumntree.glb', function(gltf) {
     const tree = gltf.scene;
@@ -79,6 +247,40 @@ modelLoader.load('models/bench.glb', function(gltf) {
 
     scene.add(bench);
     obstacles.push(bench);
+});
+
+//Door
+modelLoader.load('models/door.glb', function(gltf) {
+    const door = gltf.scene;
+    door.position.set(0, 0, 18);
+    door.scale.set(2.2, 1.4, 1);
+
+    door.traverse((child) => {
+        if (child.isMesh) {
+            child.castShadow = true;
+            child.receiveShadow = true;
+        }
+    });
+
+    scene.add(door);
+});
+
+//Coffin
+modelLoader.load('models/coffin.glb', function(gltf) {
+    const coffin = gltf.scene;
+    coffin.position.set(-10, 0.1, 0);
+    coffin.scale.set(2.0, 2.0, 2.0);
+
+    coffin.traverse((child) => {
+        if (child.isMesh) {
+            child.castShadow = true;
+            child.receiveShadow = true;
+        }
+    });
+
+    scene.add(coffin);
+    makeInteractive(coffin, 'Coffin', 'Something large is inside.... Perhaps a vampire? ');
+    obstacles.push(coffin);
 });
 
 // ----------------------------------------------------
@@ -357,6 +559,10 @@ room3FrontRight.castShadow = false;
 room3FrontRight.receiveShadow = true;
 scene.add(room3FrontRight);
 
+scene.traverse((obj) => {
+    if (obj.isMesh && obj.material === wallMaterial) obstacles.push(obj);
+});
+
 // ----------------------------------------------------
 // Ambient Light
 // ----------------------------------------------------
@@ -426,33 +632,37 @@ Object.assign(instructions.style, {
 document.body.appendChild(instructions);
 
 // Track which arrow keys are held down
-const keys = {};
-
 window.addEventListener('keydown', (e) => {
-    if (e.key.startsWith('Arrow')) {
-        keys[e.key] = true;
-        e.preventDefault();   // stop the page from scrolling
-    }
+    if (e.key.startsWith('Arrow')) { keys[e.key] = true; e.preventDefault(); }
 });
-
 window.addEventListener('keyup', (e) => {
-    if (e.key.startsWith('Arrow')) {
-        keys[e.key] = false;
-    }
+    if (e.key.startsWith('Arrow')) keys[e.key] = false;
 });
 
-const moveSpeed = 0.2;
 const forwardDir = new THREE.Vector3();
 const rightDir = new THREE.Vector3();
 const moveVec = new THREE.Vector3();
 const worldUp = new THREE.Vector3(0, 1, 0);
+const playerSize = new THREE.Vector3(0.8, 1.8, 0.8);
+const modelFacingOffset = 0;   // try Math.PI if the astronaut walks backward
 
-function updateMovement() {
-    // Forward = the way the camera is facing, flattened onto the ground
+function collides(x, z) {
+    playerBox.setFromCenterAndSize(
+        new THREE.Vector3(x, 0.9, z),
+        playerSize
+    );
+    for (const obstacle of obstacles) {
+        obstacleBox.setFromObject(obstacle);
+        if (playerBox.intersectsBox(obstacleBox)) return true;
+    }
+    return false;
+}
+
+function updatePlayer(delta) {
+    // Directions relative to the camera, flattened onto the ground
     camera.getWorldDirection(forwardDir);
     forwardDir.y = 0;
     forwardDir.normalize();
-
     rightDir.crossVectors(forwardDir, worldUp).normalize();
 
     moveVec.set(0, 0, 0);
@@ -461,13 +671,31 @@ function updateMovement() {
     if (keys.ArrowRight) moveVec.add(rightDir);
     if (keys.ArrowLeft)  moveVec.sub(rightDir);
 
-    if (moveVec.lengthSq() > 0) {
-        moveVec.normalize().multiplyScalar(moveSpeed);
+    const moving = moveVec.lengthSq() > 0;
 
-        // Move the camera and the orbit target together so the view doesn't swing
-        camera.position.add(moveVec);
-        controls.target.add(moveVec);
+    if (moving) {
+        moveVec.normalize().multiplyScalar(playerSpeed * delta);
+
+        const oldX = player.position.x;
+        const oldZ = player.position.z;
+
+        // Test each axis separately so you slide along walls instead of sticking
+        if (!collides(oldX + moveVec.x, oldZ)) player.position.x += moveVec.x;
+        if (!collides(player.position.x, oldZ + moveVec.z)) player.position.z += moveVec.z;
+
+        // Face the direction of travel
+        player.rotation.y = Math.atan2(moveVec.x, moveVec.z) + modelFacingOffset;
+
+        // Camera follows the player
+        const dx = player.position.x - oldX;
+        const dz = player.position.z - oldZ;
+        camera.position.x += dx;
+        camera.position.z += dz;
+        controls.target.x += dx;
+        controls.target.z += dz;
     }
+
+    setAction(moving ? walkAction : idleAction);
 }
 // ----------------------------------------------------
 // Window Resize
@@ -491,10 +719,15 @@ window.addEventListener("resize", () => {
 function animate() {
     requestAnimationFrame(animate);
 
-    updateMovement();
-    controls.update();
+    const delta = clock.getDelta();
+    updatePlayer(delta);
+    if (mixer) mixer.update(delta);
 
+    controls.update();
     renderer.render(scene, camera);
 }
-
+// Start the camera on the player
+controls.target.copy(player.position);
+camera.position.set(player.position.x + 8, 8, player.position.z + 8);
+updateScore();
 animate();
