@@ -60,6 +60,37 @@ ground.receiveShadow = true;
 
 scene.add(ground);
 
+// ----------------------------------------------------
+// Museum Floor 
+// ----------------------------------------------------
+const floorMaterial = new THREE.MeshStandardMaterial({
+    color: 0x8b6f47   
+});
+
+const floorThickness = 0.1;
+
+function createFloorSection(width, depth, x, z) {
+    const geo = new THREE.BoxGeometry(width, floorThickness, depth);
+    const mesh = new THREE.Mesh(geo, floorMaterial);
+
+    mesh.position.set(x, floorThickness / 2, z);
+    mesh.receiveShadow = true;
+
+    scene.add(mesh);
+    return mesh;
+}
+
+// Hallway
+createFloorSection(8, 35, 0, 1.5);
+
+// Room 1
+createFloorSection(12, 16, -10, 0);
+
+// Room 2
+createFloorSection(12, 16, 10, 0);
+
+// Room 3
+createFloorSection(16, 12, 0, -22);
 
 // ----------------------------------------------------
 // Museum Walls
@@ -104,7 +135,7 @@ hallwayRight2.receiveShadow = true;
 scene.add(hallwayRight2);
 
 // ----------------------------------------------------
-// Room 1: Left Side
+// Room 1
 // ----------------------------------------------------
 
 // Outer left wall
@@ -130,7 +161,7 @@ room1Back.receiveShadow = true;
 scene.add(room1Back);
 
 // ----------------------------------------------------
-// Room 2: Right Side
+// Room 2
 // ----------------------------------------------------
 
 // Outer right wall
@@ -155,7 +186,7 @@ room2Back.receiveShadow = true;
 scene.add(room2Back);
 
 // ----------------------------------------------------
-// Room 3: End of Hallway
+// Room 3
 // ----------------------------------------------------
 
 // Left wall
