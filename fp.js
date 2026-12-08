@@ -42,13 +42,70 @@ controls.enableDamping = true;
 controls.dampingFactor = 0.05;
 
 // ----------------------------------------------------
+// Textures / Materials
+// ----------------------------------------------------
+const loader = new THREE.TextureLoader();
+
+function loadTiledTexture(url, repeatX, repeatY) {
+    const tex = loader.load(url);
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(repeatX, repeatY);
+    return tex;
+}
+const fallColor = loadTiledTexture('https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/forest_floor/forest_floor_diff_4k.jpg',10, 10);
+const fallNormal = loadTiledTexture('https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/forest_floor/forest_floor_nor_gl_4k.jpg',10, 10);
+const fallRough = loadTiledTexture('https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/forest_floor/forest_floor_rough_4k.jpg',10, 10);
+const fallAO = loadTiledTexture('https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/forest_floor/forest_floor_ao_4k.jpg',10, 10);
+
+const woodColor = loadTiledTexture('https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/oak_wood_planks/oak_wood_planks_diff_4k.jpg',2, 2);
+const woodNormal = loadTiledTexture('https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/oak_wood_planks/oak_wood_planks_nor_gl_4k.jpg',2, 2);
+const woodRough = loadTiledTexture('https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/oak_wood_planks/oak_wood_planks_rough_4k.jpg',2, 2);
+const woodAO = loadTiledTexture('https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/oak_wood_planks/oak_wood_planks_ao_4k.jpg',2, 2);
+
+const brickColor = loadTiledTexture('https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/mixed_brick_wall/mixed_brick_wall_diff_4k.jpg',4, 2);
+const brickNormal = loadTiledTexture('https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/mixed_brick_wall/mixed_brick_wall_nor_gl_4k.jpg',4, 2);
+const brickRough = loadTiledTexture('https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/mixed_brick_wall/mixed_brick_wall_rough_4k.jpg',4, 2);
+const brickAO = loadTiledTexture('https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/mixed_brick_wall/mixed_brick_wall_ao_4k.jpg',4, 2);
+
+const tileColor = loadTiledTexture('https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/grey_roof_tiles_02/grey_roof_tiles_02_diff_4k.jpg',4, 4);
+const tileNormal = loadTiledTexture('https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/grey_roof_tiles_02/grey_roof_tiles_02_nor_gl_4k.jpg',4, 4);
+const tileRough = loadTiledTexture('https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/grey_roof_tiles_02/grey_roof_tiles_02_rough_4k.jpg',4, 4);
+const tileAO = loadTiledTexture('https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/grey_roof_tiles_02/grey_roof_tiles_02_ao_4k.jpg',4, 4);
+
+const groundMaterial = new THREE.MeshStandardMaterial({
+    map: fallColor,
+    normalMap: fallNormal,
+    roughnessMap: fallRough,
+    aoMap: fallAO
+});
+
+const floorMaterial = new THREE.MeshStandardMaterial({
+    map: woodColor,
+    normalMap: woodNormal,
+    roughnessMap: woodRough,
+    aoMap: woodAO
+});
+
+const wallMaterial = new THREE.MeshStandardMaterial({
+    map: brickColor,
+    normalMap: brickNormal,
+    roughnessMap: brickRough,
+    aoMap: brickAO
+});
+
+const roofMaterial = new THREE.MeshStandardMaterial({
+    map: tileColor,
+    normalMap: tileNormal,
+    roughnessMap: tileRough,
+    aoMap: tileAO
+});
+
+
+// ----------------------------------------------------
 // Ground Plane
 // ----------------------------------------------------
 const groundGeometry = new THREE.PlaneGeometry(100, 100);
-
-const groundMaterial = new THREE.MeshStandardMaterial({
-    color: 0x66aa66
-});
 
 const ground = new THREE.Mesh(
     groundGeometry,
@@ -63,9 +120,7 @@ scene.add(ground);
 // ----------------------------------------------------
 // Museum Floor 
 // ----------------------------------------------------
-const floorMaterial = new THREE.MeshStandardMaterial({
-    color: 0x8b6f47   
-});
+
 
 const floorThickness = 0.1;
 
@@ -93,13 +148,45 @@ createFloorSection(12, 16, 10, 0);
 createFloorSection(16, 12, 0, -22);
 
 // ----------------------------------------------------
-// Museum Walls
+// Museum Roof
 // ----------------------------------------------------
 
-// Wall material
-const wallMaterial = new THREE.MeshStandardMaterial({
-    color: 0xe0e0e0
+
+const roofThickness = 0.3;
+const wallHeight = 6;   // matches the wall height
+
+// Group so the whole roof can be shown/hidden at once
+const roofGroup = new THREE.Group();
+scene.add(roofGroup);
+
+function createRoofSection(width, depth, x, z) {
+    const geo = new THREE.BoxGeometry(width, roofThickness, depth);
+    const mesh = new THREE.Mesh(geo, roofMaterial);
+
+    mesh.position.set(x, wallHeight + roofThickness / 2, z);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+
+    roofGroup.add(mesh);
+    return mesh;
+}
+
+// Same footprints as the floor
+createRoofSection(8, 35, 0, 1.5);     // Hallway
+createRoofSection(12, 16, -10, 0);    // Room 1
+createRoofSection(12, 16, 10, 0);     // Room 2
+createRoofSection(16, 12, 0, -22);    // Room 3
+
+// Press r to show/hide roof
+window.addEventListener("keydown", (e) => {
+    if (e.key.toLowerCase() === "r") {
+        roofGroup.visible = !roofGroup.visible;
+    }
 });
+
+// ----------------------------------------------------
+// Museum Walls
+// ----------------------------------------------------
 
 // Wall geometry
 const wallGeo = new THREE.BoxGeometry(0.5, 6, 16);
@@ -250,7 +337,7 @@ const directionalLight = new THREE.DirectionalLight(
 directionalLight.position.set(20, 30, 10);
 directionalLight.castShadow = true;
 
-scene.add(directionalLight);
+//scene.add(directionalLight);
 
 // ----------------------------------------------------
 // Toggle Lights
